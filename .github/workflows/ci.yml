@@ -131,8 +131,7 @@ jobs:
 
       - name: Build Docker image
         working-directory: app
-        run: |
-          docker build -t gitops-setup:${{ github.sha }} .
+        run: docker build -t gitops-setup:${{ github.sha }} .
 
       - name: Verify Docker image
         run: docker images gitops-app
@@ -151,10 +150,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build Docker image
-        working-directory: app
-        run: |
-          docker build -t gitops-setup:${{ github.sha }} .
+      # - name: Build Docker image
+      #   working-directory: app
+      #   run: |
+      #     docker build -t gitops-setup:${{ github.sha }} .
 
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@v0.36.0
@@ -178,10 +177,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build Docker image
-        working-directory: app
-        run: |
-          docker build -t gitops-setup:${{ github.sha }} .
+      # - name: Build Docker image
+      #   working-directory: app
+      #   run: docker build -t gitops-setup:${{ github.sha }} .
 
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
