@@ -2,13 +2,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: gitops-setup-deployment
-  namespace: production
+  namespace: dev
   labels:
     app.kubernetes.io/name: gitops-setup
     app.kubernetes.io/part-of: gitops-setup
     app.kubernetes.io/tier: backend
 spec:
-  replicas: 3
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -27,13 +27,10 @@ spec:
       - name: gitops-setup-container
         image: nginx:1.27.0-alpine 
         imagePullPolicy: IfNotPresent
-        
-     
         ports:
         - name: http
           containerPort: 8080 
         
-       
         env:
         - name: NODE_ENV
           value: "production"
@@ -48,7 +45,6 @@ spec:
               name: db-credentials
               key: password
 
-      
         resources:
           requests:
             memory: "256Mi"
@@ -57,7 +53,7 @@ spec:
             memory: "512Mi"  
             cpu: "500m"      
 
-    
+
         startupProbe:
           httpGet:
             path: /healthz/startup
