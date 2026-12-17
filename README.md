@@ -111,9 +111,8 @@ PRODUCTION
 
 
 app/
-├── app.js
-├── package.json
-├── package-lock.json
+├── app.py
+├── test_app.py
 └── Dockerfile
 ```
 
@@ -163,16 +162,16 @@ docker rm gitops-app
 
 # GitOps CI/CD Pipeline
 
-A production-oriented GitOps CI/CD pipeline for a containerized Node.js application running on Kubernetes.
+A production-oriented GitOps CI/CD pipeline for a containerized Python application running on Kubernetes.
 
 
 ### Phase 1 — Application & Docker
 
-* Node.js application built with Express.
+* Python application built with the standard library HTTP server.
 * Application runs on port `3000`.
-* Dockerized using Node.js Alpine.
+* Dockerized using Python Alpine.
 * Production-oriented Dockerfile.
-* Dependencies installed with `npm ci`.
+* No third-party runtime dependencies required.
 * Container runs as a non-root user.
 * Added `.dockerignore`.
 * Docker image successfully builds and runs locally.
@@ -196,11 +195,7 @@ Git Push / Pull Request
         ↓
 Checkout
         ↓
-Node.js Setup
-        ↓
-npm ci
-        ↓
-Lint
+Python Setup
         ↓
 Tests
 ```
@@ -221,7 +216,7 @@ Using:
 GitHub CodeQL
 ```
 
-Scans the JavaScript application for security vulnerabilities.
+Scans the Python application for security vulnerabilities.
 
 ### Dependency Scanning
 
@@ -265,11 +260,10 @@ gitops-pipeline/
 │       └── production.yml
 │
 ├── app/
-│   ├── app.js
+│   ├── app.py
 │   ├── Dockerfile
 │   ├── .dockerignore
-│   ├── package.json
-│   └── package-lock.json
+│   └── test_app.py
 │
 ├── k8s/
 │   ├── base/

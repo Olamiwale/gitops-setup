@@ -1,17 +1,13 @@
-FROM node:22-alpine
+FROM python:3.13-alpine
 
 WORKDIR /app
 
-COPY package*.json ./
+COPY app.py .
 
-RUN npm ci --omit=dev
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-COPY . .
-
-RUN chown -R node:node /app
-
-USER node
+USER appuser
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["python", "app.py"]
