@@ -17,7 +17,7 @@ permissions:
 
 jobs:
 
-  #             .................. CODE QUALITY AND TESTING .............................
+  # 1. CODE QUALITY AND TESTING
   quality:
     name: Code Quality
     runs-on: ubuntu-latest
@@ -50,7 +50,7 @@ jobs:
         run: python -m unittest discover -v
 
 
-  #                ..................SAST - CODEQL ...............
+  # 2. SAST - CODEQL
   sast:
     name: SAST - CodeQL
     runs-on: ubuntu-latest
@@ -73,7 +73,7 @@ jobs:
         uses: github/codeql-action/analyze@v3
 
 
-  # .......................... DEPENDENCY SCANNING ...................
+  # 3. DEPENDENCY SCANNING
   dependency-scan:
     name: Dependency Scan
     runs-on: ubuntu-latest
@@ -106,7 +106,7 @@ jobs:
           category: trivy-filesystem
 
 
-  #  ......................... SECRET SCANNING .....................
+  # 4. SECRET SCANNING
   secret-scan:
     name: Secret Scan
     runs-on: ubuntu-latest
@@ -124,7 +124,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 
-  # ..................... BUILD ONCE, SCAN, SBOM, PUSH, SIGN .....................
+  # 5. BUILD, SCAN, SBOM, PUSH, SIGN
   docker-build-scan-push:
     name: Build, Scan and Push to ECR
     runs-on: ubuntu-latest
@@ -155,7 +155,6 @@ jobs:
       - name: Lint Dockerfile
         run: docker run --rm -i hadolint/hadolint:v2.12.0 < app/Dockerfile
 
-      # BUILD ONCE
       - name: Build Docker image
         working-directory: app
         run: docker build -t "$IMAGE_NAME:$IMAGE_TAG" .
@@ -163,7 +162,8 @@ jobs:
       - name: Verify Docker image
         run: docker images "$IMAGE_NAME"
 
-      #...............................CONTAINER SECURITY SCAN (fails the build on CRITICAL/HIGH)
+
+      # CONTAINER SECURITY SCAN 
       - name: Trivy image scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -174,7 +174,7 @@ jobs:
           ignore-unfixed: true
           exit-code: 1
 
-      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> SBOM <<<<<<<<<<<<<<<<<<<<<<<<<<
+      # SBOM
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
         with:
@@ -191,7 +191,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # >>>>>>>>>>>>>>>> PUSH ONLY AFTER ALL CHECKS PASS (PR builds are scanned, never pushed) <<<<<<<<<<<<
+
+      # PUSH AFTER ALL CHECKS PASS
       - name: Configure AWS credentials
         if: env.IS_MAIN == 'true'
         uses: aws-actions/configure-aws-credentials@v5
@@ -218,7 +219,8 @@ jobs:
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
         run: docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-      # >>>>>>>>>>>>>>>>>>>>> SIGN AND ATTEST (after push, by immutable digest) <<<<<<<<<<<<<<<<<<<<<<
+
+      # SIGN AND ATTEST (after push)
       - name: Resolve image digest
         if: env.IS_MAIN == 'true'
         id: digest
@@ -244,4 +246,121 @@ jobs:
         env:
           IMAGE_URI: ${{ steps.digest.outputs.uri }}
         run: cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$IMAGE_URI"
+
+
+
+  # 6. DEPLOY TO STAGING (automatic): commit the image digest to the config repo
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: docker-build-scan-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+
+    steps:
+      - name: Create GitHub App token for config repo
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.CONFIG_REPO_NAME }}
+
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.CONFIG_REPO_NAME }}
+          token: ${{ steps.app-token.outputs.token }}
+          ref: main
+
+      - name: Pin staging to the new image digest
+        working-directory: apps/gitops-app/overlays/staging
+        env:
+          IMAGE_URI: ${{ needs.docker-build-scan-push.outputs.image_uri }}
+        run: |
+          # IMAGE_URI looks like <registry>/<repo>@sha256:<digest>
+          REPO="${IMAGE_URI%@*}"
+          DIGEST="${IMAGE_URI#*@}"
+          kustomize edit set image "$REPO=$REPO@$DIGEST"
+
+      - name: Commit and push
+        env:
+          IMAGE_URI: ${{ needs.docker-build-scan-push.outputs.image_uri }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "No change to deploy"; exit 0; }
+          git commit -m "deploy(staging): ${IMAGE_URI##*@}" -m "Source commit: ${{ github.repository }}@${SOURCE_SHA}"
+          for i in 1 2 3; do
+            git push origin main && exit 0
+            git pull --rebase origin main
+          done
+          echo "Push failed after 3 attempts" >&2
+          exit 1
+
+
+  # DEPLOY TO PRODUCTION (manual approval): commit the image digest to the config repo
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - docker-build-scan-push
+      - deploy-staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Configure required reviewers on this environment in repo Settings > Environments
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Create GitHub App token for config repo
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.CONFIG_REPO_NAME }}
+
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.CONFIG_REPO_NAME }}
+          token: ${{ steps.app-token.outputs.token }}
+          ref: main
+
+      - name: Promote the same digest to production
+        working-directory: apps/gitops-app/overlays/production
+        env:
+          IMAGE_URI: ${{ needs.docker-build-scan-push.outputs.image_uri }}
+        run: |
+          REPO="${IMAGE_URI%@*}"
+          DIGEST="${IMAGE_URI#*@}"
+          kustomize edit set image "$REPO=$REPO@$DIGEST"
+
+      - name: Commit and push
+        env:
+          IMAGE_URI: ${{ needs.docker-build-scan-push.outputs.image_uri }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "No change to deploy"; exit 0; }
+          git commit -m "deploy(production): ${IMAGE_URI##*@}" -m "Source commit: ${{ github.repository }}@${SOURCE_SHA}"
+          for i in 1 2 3; do
+            git push origin main && exit 0
+            git pull --rebase origin main
+          done
+          echo "Push failed after 3 attempts" >&2
+          exit 1
 
