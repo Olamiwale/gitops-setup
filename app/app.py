@@ -1,4 +1,3 @@
-
 from flask import Flask, jsonify
 
 app = Flask(__name__)
@@ -12,18 +11,14 @@ items = [
 
 @app.get("/")
 def home():
-    return jsonify({
-        "application": "DevSecOps Test API",
-        "version": "1.0.0",
-        "status": "running"
-    })
+    return jsonify(
+        {"application": "DevSecOps Test API", "version": "1.0.0", "status": "running"}
+    )
 
 
 @app.get("/health")
 def health():
-    return jsonify({
-        "status": "healthy"
-    }), 200
+    return jsonify({"status": "healthy"}), 200
 
 
 @app.get("/api/items")
